@@ -80,7 +80,7 @@ private fun clock(s: Long) = "%02d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 
     var more by remember { mutableStateOf(false) }
     val active = vm.sport
     if (active == null) {
-        Chips(listOf("Luar Ruangan", "Dalam Ruangan"), if (outdoor) "Luar Ruangan" else "Dalam Ruangan") {
+        Segmented(listOf("Luar Ruangan", "Dalam Ruangan"), if (outdoor) "Luar Ruangan" else "Dalam Ruangan") {
             outdoor = it == "Luar Ruangan"
         }
         val names = MET.keys.toList()
@@ -96,8 +96,17 @@ private fun clock(s: Long) = "%02d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 
         Block("Riwayat Sesi Olahraga") {
             if (history.isEmpty()) Text("Belum ada sesi.")
             history.take(15).forEach {
-                Text("${it.type} • ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it.start))}" +
-                    " • ${clock(it.durationSec.toLong())} • ${kcal(it.type, it.durationSec.toLong(), s.weight)} kkal")
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp).inset().padding(12.dp),
+                    Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                    Text(if ("Lari" in it.type) "🏃" else if (it.type == "Bersepeda") "🚴" else "🏅",
+                        Modifier.background(Cyan.copy(alpha = .14f), RoundedCornerShape(10.dp)).padding(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(it.type, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it.start)), fontSize = 11.sp)
+                        Text(clock(it.durationSec.toLong()), fontSize = 11.sp, color = Cyan)
+                    }
+                    Text("${kcal(it.type, it.durationSec.toLong(), s.weight)} kkal", fontWeight = FontWeight.Bold)
+                }
             }
         }
     } else {

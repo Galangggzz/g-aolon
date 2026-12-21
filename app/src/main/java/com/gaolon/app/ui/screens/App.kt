@@ -10,6 +10,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.blur
+import androidx.compose.animation.core.*
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -71,7 +74,8 @@ fun App(vm: MainViewModel = viewModel()) {
     val scope = rememberCoroutineScope()
 
     GaolonTheme(s.dark) {
-        ModalNavigationDrawer(drawerState = drawer, drawerContent = {
+        ModalNavigationDrawer(drawerState = drawer,
+            scrimColor = Color.Black.copy(alpha = if (android.os.Build.VERSION.SDK_INT >= 31) .35f else .45f), drawerContent = {
             ModalDrawerSheet(Modifier.fillMaxWidth(0.78f), drawerContainerColor = Navy,
                 drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
@@ -91,10 +95,11 @@ fun App(vm: MainViewModel = viewModel()) {
                         items.forEach { item ->
                             NavigationDrawerItem(
                                 label = { Text(item, fontWeight = FontWeight.Bold) }, selected = tab == item,
+                                modifier = if (tab == item) Modifier.background(Brush.horizontalGradient(listOf(Color(0xE08EE0FF), Cyan.copy(alpha = .35f))), RoundedCornerShape(14.dp)) else Modifier,
                                 shape = RoundedCornerShape(14.dp),
                                 colors = NavigationDrawerItemDefaults.colors(
-                                    selectedContainerColor = Cyan, unselectedContainerColor = Color.Transparent,
-                                    selectedTextColor = Color.White, unselectedTextColor = Color.White),
+                                    selectedContainerColor = Color.Transparent, unselectedContainerColor = Color.Transparent,
+                                    selectedTextColor = OnCyan, unselectedTextColor = Color.White),
                                 onClick = {
                                     when (item) {
                                         "Mode Simulasi / Bluetooth" -> vm.save(s.copy(ble = !s.ble))
@@ -109,7 +114,7 @@ fun App(vm: MainViewModel = viewModel()) {
                 }
             }
         }) {
-            Surface(Modifier.fillMaxSize().then(if (drawer.targetValue == DrawerValue.Open) Modifier.blur(8.dp) else Modifier), color = MaterialTheme.colorScheme.background) {
+            Surface(Modifier.fillMaxSize().then(if (drawer.targetValue == DrawerValue.Open) Modifier.blur(4.dp) else Modifier), color = MaterialTheme.colorScheme.background) {
                 val scroll = key(tab) { rememberScrollState() }
                 AmbientMeshBackground(s.dark) { scroll.value.toFloat() }
                 Column(Modifier.statusBarsPadding().navigationBarsPadding().padding(16.dp),
@@ -123,10 +128,18 @@ fun App(vm: MainViewModel = viewModel()) {
                         }
                         Circle(if (s.dark) "☀\uFE0E" else "☾", top, onTop) { vm.save(s.copy(dark = !s.dark)) }
                     }
-                    Column(Modifier.weight(1f).verticalScroll(scroll),
+                    val enter = remember(tab) { Animatable(0f) }
+                    LaunchedEffect(tab) { enter.animateTo(1f, tween(220)) }
+                    Column(Modifier.weight(1f).graphicsLayer { alpha = enter.value; translationY = (1f - enter.value) * size.height / 28 }.verticalScroll(scroll),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         when (tab) {
-                            "Beranda" -> Beranda(vm, s, source, { scroll.value.toFloat() }) { metric = it; tab = "Analisis" }
+                            "Beranda" -> Beranda(vm, s, source, { scroll.value.toFloat() }, { metric = it; tab = "Analisis" }) { a ->
+                                if (a == "Mulai Lari" || a == "Striking") {
+                                    if (vm.sport == null) vm.start(if (a == "Striking") a else "Lari Luar Ruangan")
+                                    tab = "Olahraga"
+                                } else { sheet = true }
+                                Unit
+                            }
                             "Profil & Kalibrasi Jarak" -> Profil(vm, s)
                             "Analisis" -> Analisis(vm, s, metric) { metric = it }
                             "Olahraga" -> Olahraga(vm, s)
@@ -134,23 +147,12 @@ fun App(vm: MainViewModel = viewModel()) {
                             else -> Text("$tab belum dibuat (tahap berikutnya).")
                         }
                     }
-                    Box(Modifier.fillMaxWidth().height(94.dp)) {
-                        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(64.dp).clip(CircleShape).background(Navy.copy(alpha = .86f)).border(1.dp, Color.White.copy(alpha = .2f), CircleShape),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            listOf("Beranda", "Analisis", "", "Olahraga", "Perangkat").forEach { name ->
-                                Text(name, Modifier.weight(1f).clickable(enabled = name != "") { tab = name }.padding(vertical = 20.dp),
-                                    color = if (tab == name) Cyan else Color.White, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1)
-                            }
-                        }
-                        Box(Modifier.align(Alignment.TopCenter).size(72.dp).clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.background).padding(7.dp)
-                            .clip(CircleShape).background(Color(0xFF2BB9F5)).clickable { sheet = true },
-                            Alignment.Center) { Text("Ukur", color = OnCyan, fontWeight = FontWeight.Bold) }
-                    }
+                    Dock(tab, { tab = it }) { sheet = true }
                 }
             }
         }
         GrainTextureOverlay(s.dark)
+        Splash()
         // State pengukuran hidup di dalam sheet: otomatis batal & bersih saat ditutup.
         if (sheet) ModalBottomSheet({ sheet = false }, containerColor = MaterialTheme.colorScheme.surface) {
             var status by remember { mutableStateOf("Pilih pengukuran") }
@@ -160,17 +162,25 @@ fun App(vm: MainViewModel = viewModel()) {
             val colors = ButtonDefaults.buttonColors(containerColor = Navy, contentColor = Color.White)
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp).navigationBarsPadding().padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(status, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                MetricType.entries.forEach { m ->
-                    Button({
-                        measuring = true
-                        status = if (s.ble) "Bluetooth belum didukung" else "Mengukur ${m.label}…"
-                        job.launch {
-                            source.measureNow(m).collect {
-                                if (it is MeasurementState.Done) { status = "${m.label}: ${fmt(m, it.value)}"; vm.record(m, it.value) }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MetricType.entries.forEach { m ->
+                        Column(Modifier.weight(1f).bouncyClickable {
+                            if (!measuring) {
+                                measuring = true
+                                status = if (s.ble) "Bluetooth belum didukung" else "Mengukur ${m.label}…"
+                                job.launch {
+                                    source.measureNow(m).collect {
+                                        if (it is MeasurementState.Done) { status = "${m.label}: ${fmt(m, it.value)}"; vm.record(m, it.value) }
+                                    }
+                                    measuring = false
+                                }
                             }
-                            measuring = false
+                        }.inset().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(listOf("♥", "◉", "≋")[m.ordinal], fontSize = 26.sp,
+                                color = listOf(Color(0xFFF43F5E), Color(0xFF0EA5E9), Color(0xFFF59E0B))[m.ordinal])
+                            Text("Ukur ${m.label}", fontSize = 12.sp)
                         }
-                    }, Modifier.fillMaxWidth().height(52.dp), enabled = !measuring, colors = colors) { Text("Ukur ${m.label}") }
+                    }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                     listOf("Baru bangun", "Habis latihan", "Kurang tidur", "Sibuk", "Santai").forEach { tag ->

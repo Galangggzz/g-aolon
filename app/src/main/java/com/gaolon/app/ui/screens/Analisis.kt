@@ -15,6 +15,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.gaolon.app.data.*
+import com.gaolon.app.ui.components.Segmented
 import com.gaolon.app.ui.components.GlassCard
 import com.gaolon.app.domain.*
 import com.gaolon.app.ui.theme.Navy
@@ -69,13 +70,9 @@ fun Analisis(vm: MainViewModel, s: Settings, metric: String, onMetric: (String) 
     val past = (1..7).mapNotNull { daily(end.minusDays(it.toLong())) }
     val avg7 = if (past.isEmpty()) null else past.average().toInt()
 
-    @Composable fun chip(on: Boolean, label: String, click: () -> Unit) = FilterChip(on, click, { Text(label) },
-        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Navy, selectedLabelColor = Color.White))
-    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-        KEYS.forEach { (k, label) -> chip(metric == k, label) { onMetric(k) } }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(1 to "Hari", 7 to "7 Hari", 30 to "30 Hari").forEach { (n, label) -> chip(days == n, label) { days = n } }
+    Segmented(KEYS.map { it.second }, KEYS.first { it.first == metric }.second) { l -> onMetric(KEYS.first { it.second == l }.first) }
+    Segmented(listOf("Hari", "7 Hari", "30 Hari"), if (days == 1) "Hari" else "$days Hari") {
+        days = if (it == "Hari") 1 else if (it == "7 Hari") 7 else 30
     }
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         TextButton({ back++ }) { Text("<") }
