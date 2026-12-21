@@ -37,6 +37,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val steps = dao.stepsSince(today)
     val samples = dao.samplesSince(today)
     val sleep = dao.sleepSince(today - 6 * 3_600_000L)
+    val allSamples = dao.samplesSince(0)
+    val allSteps = dao.stepsSince(0)
+    val allSleep = dao.sleepSince(0)
     val settings = store.data.map {
         val d = Settings()
         Settings(it[DARK] ?: d.dark, it[H] ?: d.height, it[W] ?: d.weight, it[A] ?: d.age,

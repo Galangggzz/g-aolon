@@ -17,6 +17,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gaolon.app.data.*
 import com.gaolon.app.data.source.*
 import com.gaolon.app.domain.Distance
+import com.gaolon.app.domain.Calories
 import com.gaolon.app.ui.theme.*
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
@@ -27,8 +28,8 @@ private fun fmt(t: MetricType, v: Int) = when (t) {
     MetricType.HR -> "$v bpm"; MetricType.SPO2 -> "$v%"; MetricType.STRESS -> "$v/100" }
 
 @Composable
-private fun Panel(title: String, value: String, note: String, up: () -> Unit) =
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+private fun Panel(title: String, value: String, note: String, up: () -> Unit, open: () -> Unit) =
+    Card(Modifier.fillMaxWidth().clickable(onClick = open), shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
         Column(Modifier.padding(18.dp)) {
@@ -54,6 +55,7 @@ fun App(vm: MainViewModel = viewModel()) {
     val samples by vm.samples.collectAsState(emptyList())
     val sleep by vm.sleep.collectAsState(emptyList())
     var tab by rememberSaveable { mutableStateOf("Beranda") }
+    var metric by rememberSaveable { mutableStateOf("hr") }
     var sheet by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -133,6 +135,7 @@ fun App(vm: MainViewModel = viewModel()) {
                                             .apply { add(i - 1, removeAt(i)) }.joinToString(",")))
                                         Unit
                                     }
+                                    val open = { metric = key; tab = "Analisis" }
                                     fun last(t: MetricType) = samples.lastOrNull { it.type == t.name }?.value
                                     when (key) {
                                         "steps" -> {
@@ -140,14 +143,14 @@ fun App(vm: MainViewModel = viewModel()) {
                                             val m = Distance.meters(steps.map { it.rawSteps },
                                                 Distance.stride(s.height, s.stride.takeIf { it > 0 }))
                                             Panel("Langkah & Jarak", "${num(total)} langkah",
-                                                "${Distance.format(m)} • target ${num(s.target)}", up)
+                                                "${Distance.format(m)} • ${Calories.active(m, s.weight)} kkal • target ${num(s.target)}", up, open)
                                         }
                                         "sleep" -> {
                                             val min = sleep.filter { !it.isNap && it.stage != "Terjaga" }.sumOf { it.minutes }
                                             val score = (min * 100 / 480).coerceAtMost(100)
                                             val badge = if (score >= 80) "PULIH BAIK" else if (score >= 60) "CUKUP" else "KURANG NYENYAK"
                                             Panel("Tidur", "${min / 60} j ${min % 60} m",
-                                                if (min == 0) "Belum ada data" else "Skor $score • $badge", up)
+                                                if (min == 0) "Belum ada data" else "Skor $score • $badge", up, open)
                                         }
                                         else -> {
                                             val t = when (key) { "hr" -> MetricType.HR; "spo2" -> MetricType.SPO2; else -> MetricType.STRESS }
@@ -158,7 +161,7 @@ fun App(vm: MainViewModel = viewModel()) {
                                                 MetricType.SPO2 -> if (v < 95) "PERLU CEK" else "AMAN"
                                                 MetricType.STRESS -> if (v < 30) "RILEKS" else if (v < 60) "NORMAL" else if (v < 80) "TEGANG" else "TINGGI"
                                             }
-                                            Panel(t.label, v?.let { fmt(t, it) } ?: "–", badge, up)
+                                            Panel(t.label, v?.let { fmt(t, it) } ?: "–", badge, up, open)
                                         }
                                     }
                                 }
@@ -176,6 +179,7 @@ fun App(vm: MainViewModel = viewModel()) {
                                     tab = "Beranda"
                                 }) { Text("Simpan") }
                             }
+                            "Analisis" -> Analisis(vm, s, metric) { metric = it }
                             else -> Text("$tab belum dibuat (tahap berikutnya).")
                         }
                     }
@@ -202,7 +206,7 @@ fun App(vm: MainViewModel = viewModel()) {
             var note by remember { mutableStateOf("") }
             val job = rememberCoroutineScope()
             val colors = ButtonDefaults.buttonColors(containerColor = Navy, contentColor = Color.White)
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp).navigationBarsPadding().padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(status, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 MetricType.entries.forEach { m ->
                     Button({
@@ -215,6 +219,11 @@ fun App(vm: MainViewModel = viewModel()) {
                             measuring = false
                         }
                     }, Modifier.fillMaxWidth().height(52.dp), enabled = !measuring, colors = colors) { Text("Ukur ${m.label}") }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                    listOf("Baru bangun", "Habis latihan", "Kurang tidur", "Sibuk", "Santai").forEach { tag ->
+                        AssistChip({ note = tag }, { Text(tag) })
+                    }
                 }
                 OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Catatan momen") })
                 Button({ vm.moment(note.ifBlank { "Momen" }); note = ""; status = "Momen tersimpan" },
