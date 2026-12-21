@@ -11,92 +11,221 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gaolon.app.data.*
 import com.gaolon.app.data.source.*
 import com.gaolon.app.domain.Distance
 import com.gaolon.app.ui.theme.*
 import kotlinx.coroutines.launch
+import java.text.NumberFormat
+import java.util.Locale
+
+private fun num(n: Int) = NumberFormat.getIntegerInstance(Locale("id", "ID")).format(n)
+private fun fmt(t: MetricType, v: Int) = when (t) {
+    MetricType.HR -> "$v bpm"; MetricType.SPO2 -> "$v%"; MetricType.STRESS -> "$v/100" }
 
 @Composable
-fun App() {
-    var dark by rememberSaveable { mutableStateOf(false) }
+private fun Panel(title: String, value: String, note: String, up: () -> Unit) =
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+        Column(Modifier.padding(18.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                Text(title); Text("▲", Modifier.clickable(onClick = up).padding(4.dp))
+            }
+            Text(value, fontSize = 30.sp, fontWeight = FontWeight.Bold,
+                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"))
+            Text(note)
+        }
+    }
+
+@Composable
+private fun Circle(label: String, bg: Color, fg: Color, onClick: () -> Unit) =
+    Box(Modifier.size(44.dp).clip(CircleShape).background(bg).clickable(onClick = onClick),
+        Alignment.Center) { Text(label, color = fg, fontSize = 22.sp) }
+
+@Composable
+fun App(vm: MainViewModel = viewModel()) {
+    val loaded by remember { vm.settings }.collectAsState(null)
+    val s = loaded ?: return
+    val steps by vm.steps.collectAsState(emptyList())
+    val samples by vm.samples.collectAsState(emptyList())
+    val sleep by vm.sleep.collectAsState(emptyList())
     var tab by rememberSaveable { mutableStateOf("Beranda") }
     var sheet by remember { mutableStateOf(false) }
-    var steps by remember { mutableStateOf(listOf(45, 46, 79)) }
+    var confirm by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf("Pilih pengukuran") }
-    val source: WatchDataSource = remember { MockWatchSource() }
+    val source: WatchDataSource = if (s.ble) vm.ble else vm.mock
     val battery by source.batteryLevel.collectAsState()
+    val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    GaolonTheme(dark) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
-                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    Text("G-AOLON", fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                    TextButton({ dark = !dark }) { Text(if (dark) "☀" else "☾", fontSize = 22.sp) }
+    GaolonTheme(s.dark) {
+        ModalNavigationDrawer(drawerState = drawer, drawerContent = {
+            ModalDrawerSheet(Modifier.fillMaxWidth(0.78f), drawerContainerColor = Navy,
+                drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                        Column {
+                            Text("G-AOLON", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                            Text("Companion Huafit S12 Plus", color = Color(0xFFB7CBE0), fontSize = 12.sp)
+                        }
+                        Circle("✕", Color(0xFF1B3757), Color.White) { scope.launch { drawer.close() } }
+                    }
+                    listOf(
+                        "MENU UTAMA" to listOf("Beranda", "Analisis", "Olahraga", "Perangkat"),
+                        "DATA & ARSIP" to listOf("Profil & Kalibrasi Jarak", "Arsip Kalender", "Export JSON/CSV", "Katalog Watchface (Tahap 2)"),
+                        "DEVELOPER" to listOf("BLE Debug Console", "Mode Simulasi / Bluetooth", "Generate Dummy 30 Hari")
+                    ).forEach { (group, items) ->
+                        Text(group, Modifier.padding(12.dp, 16.dp, 0.dp, 4.dp), color = Color(0xFFB7CBE0), fontSize = 11.sp)
+                        items.forEach { item ->
+                            NavigationDrawerItem(
+                                label = { Text(item, fontWeight = FontWeight.Bold) }, selected = tab == item,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = NavigationDrawerItemDefaults.colors(
+                                    selectedContainerColor = Cyan, unselectedContainerColor = Color.Transparent,
+                                    selectedTextColor = Color.White, unselectedTextColor = Color.White),
+                                onClick = {
+                                    when (item) {
+                                        "Mode Simulasi / Bluetooth" -> vm.save(s.copy(ble = !s.ble))
+                                        "Generate Dummy 30 Hari" -> confirm = true
+                                        else -> tab = item
+                                    }
+                                    scope.launch { drawer.close() }
+                                })
+                        }
+                    }
                 }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            }
+        }) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Column(Modifier.statusBarsPadding().navigationBarsPadding().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (tab == "Beranda") {
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                            .background(Navy).padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("HUAFIT S12 PLUS • MODE SIMULASI", color = Cyan, fontSize = 12.sp)
-                            Text("Data Simulasi\nSiap Dicoba.", color = Color.White, fontSize = 28.sp,
-                                lineHeight = 32.sp, fontWeight = FontWeight.Bold)
-                            Button({
-                                busy = true
-                                scope.launch {
-                                    source.syncHistory(0).onSuccess { steps = steps + it.rawSteps }
-                                    busy = false
+                    val top = if (s.dark) Navy else Color.White
+                    val onTop = if (s.dark) Color.White else Navy
+                    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        Circle("≡", Navy, Color.White) { scope.launch { drawer.open() } }
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
+                            Text("G-AOLON", Modifier.padding(24.dp, 10.dp), fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                        }
+                        Circle(if (s.dark) "☀\uFE0E" else "☾", top, onTop) { vm.save(s.copy(dark = !s.dark)) }
+                    }
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        when (tab) {
+                            "Beranda" -> {
+                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Navy).padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("HUAFIT S12 PLUS • MODE ${if (s.ble) "BLUETOOTH" else "SIMULASI"}", color = Cyan, fontSize = 12.sp)
+                                    Text("Ringkasan\nHari Ini.", color = Color.White, fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
+                                    Button({ busy = true; scope.launch { vm.sync(source); busy = false } },
+                                        Modifier.fillMaxWidth(), enabled = !busy && !s.ble) {
+                                        Text(if (busy) "Menyinkronkan…" else "Sinkronisasi Sekarang")
+                                    }
+                                    Text("• Baterai ${battery?.let { "$it%" } ?: "-"}", color = Color(0xFFB7CBE0))
                                 }
-                            }, Modifier.fillMaxWidth(), enabled = !busy) {
-                                Text(if (busy) "Menyinkronkan…" else "Sinkronisasi Sekarang", fontWeight = FontWeight.Bold)
+                                val order = s.order.split(",")
+                                order.forEachIndexed { i, key ->
+                                    val up = {
+                                        if (i > 0) vm.save(s.copy(order = order.toMutableList()
+                                            .apply { add(i - 1, removeAt(i)) }.joinToString(",")))
+                                        Unit
+                                    }
+                                    fun last(t: MetricType) = samples.lastOrNull { it.type == t.name }?.value
+                                    when (key) {
+                                        "steps" -> {
+                                            val total = steps.sumOf { it.rawSteps }
+                                            val m = Distance.meters(steps.map { it.rawSteps },
+                                                Distance.stride(s.height, s.stride.takeIf { it > 0 }))
+                                            Panel("Langkah & Jarak", "${num(total)} langkah",
+                                                "${Distance.format(m)} • target ${num(s.target)}", up)
+                                        }
+                                        "sleep" -> {
+                                            val min = sleep.filter { !it.isNap && it.stage != "Terjaga" }.sumOf { it.minutes }
+                                            val score = (min * 100 / 480).coerceAtMost(100)
+                                            val badge = if (score >= 80) "PULIH BAIK" else if (score >= 60) "CUKUP" else "KURANG NYENYAK"
+                                            Panel("Tidur", "${min / 60} j ${min % 60} m",
+                                                if (min == 0) "Belum ada data" else "Skor $score • $badge", up)
+                                        }
+                                        else -> {
+                                            val t = when (key) { "hr" -> MetricType.HR; "spo2" -> MetricType.SPO2; else -> MetricType.STRESS }
+                                            val v = last(t)
+                                            val all = samples.filter { it.type == t.name }.map { it.value }
+                                            val badge = if (v == null) "Belum ada data" else when (t) {
+                                                MetricType.HR -> "Min ${all.min()} • Maks ${all.max()}"
+                                                MetricType.SPO2 -> if (v < 95) "PERLU CEK" else "AMAN"
+                                                MetricType.STRESS -> if (v < 30) "RILEKS" else if (v < 60) "NORMAL" else if (v < 80) "TEGANG" else "TINGGI"
+                                            }
+                                            Panel(t.label, v?.let { fmt(t, it) } ?: "–", badge, up)
+                                        }
+                                    }
+                                }
                             }
-                            Text("• Baterai ${battery ?: "-"}%", color = Color(0xFFB7CBE0))
+                            "Profil & Kalibrasi Jarak" -> {
+                                val f = remember { mutableStateListOf("${s.height}", "${s.weight}", "${s.age}", if (s.stride > 0) "${s.stride}" else "", "${s.target}") }
+                                listOf("Tinggi (cm)", "Berat (kg)", "Umur", "Panjang langkah manual (m), opsional", "Target langkah")
+                                    .forEachIndexed { i, label ->
+                                        OutlinedTextField(f[i], { f[i] = it }, Modifier.fillMaxWidth(), label = { Text(label) })
+                                    }
+                                Button({
+                                    vm.save(s.copy(height = f[0].toIntOrNull() ?: s.height, weight = f[1].toIntOrNull() ?: s.weight,
+                                        age = f[2].toIntOrNull() ?: s.age, stride = f[3].replace(',', '.').toDoubleOrNull() ?: 0.0,
+                                        target = f[4].toIntOrNull() ?: s.target))
+                                    tab = "Beranda"
+                                }) { Text("Simpan") }
+                            }
+                            else -> Text("$tab belum dibuat (tahap berikutnya).")
                         }
-                        val meters = Distance.meters(steps, Distance.stride(180))
-                        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
-                            colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
-                            Column(Modifier.padding(18.dp)) {
-                                Text("Langkah & Jarak")
-                                Text("${steps.sum()} langkah", fontSize = 30.sp, fontWeight = FontWeight.Bold,
-                                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"))
-                                Text("${Distance.format(meters)} • tinggi contoh 180 cm")
+                    }
+                    Box(Modifier.fillMaxWidth().height(94.dp)) {
+                        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(64.dp).clip(CircleShape).background(Navy),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            listOf("Beranda", "Analisis", "", "Olahraga", "Perangkat").forEach { name ->
+                                Text(name, Modifier.weight(1f).clickable(enabled = name != "") { tab = name }.padding(vertical = 20.dp),
+                                    color = if (tab == name) Cyan else Color.White, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1)
                             }
                         }
-                    } else Text("Layar $tab belum dibuat.")
-                }
-                Row(Modifier.fillMaxWidth().clip(CircleShape).background(Navy).padding(4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    @Composable fun Item(name: String) = Text(name, Modifier.weight(1f)
-                        .clickable { tab = name }.padding(vertical = 16.dp),
-                        color = if (tab == name) Cyan else Color.White, fontSize = 11.sp,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    Item("Beranda"); Item("Analisis")
-                    FloatingActionButton({ sheet = true }, shape = CircleShape,
-                        containerColor = Color(0xFF2BB9F5), contentColor = OnCyan) { Text("Ukur") }
-                    Item("Olahraga"); Item("Perangkat")
+                        Box(Modifier.align(Alignment.TopCenter).size(72.dp).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.background).padding(7.dp)
+                            .clip(CircleShape).background(Color(0xFF2BB9F5)).clickable { sheet = true },
+                            Alignment.Center) { Text("Ukur", color = OnCyan, fontWeight = FontWeight.Bold) }
+                    }
                 }
             }
         }
-        if (sheet) ModalBottomSheet({ sheet = false }) {
-            Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                Text(result, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        // State pengukuran hidup di dalam sheet: otomatis batal & bersih saat ditutup.
+        if (sheet) ModalBottomSheet({ sheet = false }, containerColor = MaterialTheme.colorScheme.surface) {
+            var status by remember { mutableStateOf("Pilih pengukuran") }
+            var measuring by remember { mutableStateOf(false) }
+            var note by remember { mutableStateOf("") }
+            val job = rememberCoroutineScope()
+            val colors = ButtonDefaults.buttonColors(containerColor = Navy, contentColor = Color.White)
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(status, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 MetricType.entries.forEach { m ->
-                    TextButton({
-                        scope.launch {
+                    Button({
+                        measuring = true
+                        status = if (s.ble) "Bluetooth belum didukung" else "Mengukur ${m.label}…"
+                        job.launch {
                             source.measureNow(m).collect {
-                                result = if (it is MeasurementState.Done) "${m.label}: ${it.value} ${m.unit}"
-                                else "Mengukur ${m.label}…"
+                                if (it is MeasurementState.Done) { status = "${m.label}: ${fmt(m, it.value)}"; vm.record(m, it.value) }
                             }
+                            measuring = false
                         }
-                    }, enabled = !result.startsWith("Mengukur")) { Text("Ukur ${m.label}") }
+                    }, Modifier.fillMaxWidth().height(52.dp), enabled = !measuring, colors = colors) { Text("Ukur ${m.label}") }
                 }
-                Text("Angka simulasi. Data jam adalah referensi kebugaran, bukan diagnosis medis.", fontSize = 12.sp)
+                OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("Catatan momen") })
+                Button({ vm.moment(note.ifBlank { "Momen" }); note = ""; status = "Momen tersimpan" },
+                    Modifier.fillMaxWidth().height(52.dp), enabled = !measuring) { Text("+ Catat Momen") }
+                Text("Data jam adalah referensi kebugaran, bukan diagnosis medis.", fontSize = 12.sp)
             }
         }
+        if (confirm) AlertDialog({ confirm = false },
+            title = { Text("Buat ulang data dummy?") },
+            text = { Text("Semua data lokal, termasuk hasil ukur dan momen, akan diganti.") },
+            confirmButton = { TextButton({ vm.regenerate(); confirm = false }) { Text("Ganti") } },
+            dismissButton = { TextButton({ confirm = false }) { Text("Batal") } })
     }
 }
