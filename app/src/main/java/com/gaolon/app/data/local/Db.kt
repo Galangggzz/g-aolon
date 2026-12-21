@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
     @Insert suspend fun steps(x: List<StepBucket>)
     @Insert suspend fun sleep(x: List<SleepSegment>)
     @Insert suspend fun workouts(x: List<Workout>)
+    @Query("SELECT * FROM Workout ORDER BY start DESC") fun workoutList(): Flow<List<Workout>>
     @Insert suspend fun moment(x: Moment)
     @Query("SELECT COUNT(*) FROM StepBucket") suspend fun count(): Int
     @Query("SELECT * FROM StepBucket WHERE time >= :since") fun stepsSince(since: Long): Flow<List<StepBucket>>

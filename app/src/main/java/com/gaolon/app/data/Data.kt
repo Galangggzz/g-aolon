@@ -11,6 +11,9 @@ import com.gaolon.app.data.local.*
 import com.gaolon.app.data.source.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
+import android.os.SystemClock
+import androidx.compose.runtime.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -45,7 +48,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Settings(it[DARK] ?: d.dark, it[H] ?: d.height, it[W] ?: d.weight, it[A] ?: d.age,
             it[S] ?: d.stride, it[T] ?: d.target, it[O] ?: d.order, it[BLE] ?: d.ble)
     }
-    init { viewModelScope.launch { if (dao.count() == 0) seed() } }
+    init { viewModelScope.launch {
+        if (dao.count() == 0 && "noseed" !in store.data.first()[stringSetPreferencesKey("on")].orEmpty()) seed() } }
+    val prefs = store.data
+    val workouts = dao.workoutList()
+    var sport by mutableStateOf<String?>(null)
+    var acc by mutableStateOf(0L)
+    var since by mutableStateOf(0L)
+    private var startedAt = 0L
+    fun start(type: String) { sport = type; acc = 0; since = SystemClock.elapsedRealtime(); startedAt = System.currentTimeMillis() }
+    fun pause() {
+        val now = SystemClock.elapsedRealtime()
+        if (since > 0) { acc += now - since; since = 0 } else since = now
+    }
+    fun finish(sec: Int) {
+        val type = sport ?: return
+        sport = null
+        if (sec > 0) viewModelScope.launch { dao.workouts(listOf(Workout(type, startedAt, sec))) }
+    }
+    fun toggle(name: String) = viewModelScope.launch {
+        store.edit { val k = stringSetPreferencesKey("on"); val c = it[k].orEmpty(); it[k] = if (name in c) c - name else c + name }
+    }
+    fun setInt(name: String, v: Int) = viewModelScope.launch { store.edit { it[intPreferencesKey(name)] = v } }
+    fun reset() = viewModelScope.launch {
+        store.edit { val k = stringSetPreferencesKey("on"); it[k] = it[k].orEmpty() + "noseed"; it.remove(longPreferencesKey("sync")) }
+        withContext(Dispatchers.IO) { db.clearAllTables() }
+    }
 
     fun save(s: Settings) = viewModelScope.launch {
         store.edit { it[DARK] = s.dark; it[H] = s.height; it[W] = s.weight; it[A] = s.age
@@ -57,6 +85,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
     suspend fun sync(source: WatchDataSource) = source.syncHistory(0).onSuccess { p ->
         dao.steps(p.rawSteps.map { StepBucket(System.currentTimeMillis(), it) })
+        store.edit { it[longPreferencesKey("sync")] = System.currentTimeMillis() }
     }
     fun regenerate() = viewModelScope.launch { withContext(Dispatchers.IO) { db.clearAllTables() }; seed() }
 

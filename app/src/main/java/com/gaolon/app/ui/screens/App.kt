@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -28,7 +29,7 @@ private fun fmt(t: MetricType, v: Int) = when (t) {
     MetricType.HR -> "$v bpm"; MetricType.SPO2 -> "$v%"; MetricType.STRESS -> "$v/100" }
 
 @Composable
-private fun Panel(title: String, value: String, note: String, up: () -> Unit, open: () -> Unit) =
+private fun Panel(title: String, value: String, note: String, up: () -> Unit, open: () -> Unit, extra: @Composable () -> Unit = {}) =
     Card(Modifier.fillMaxWidth().clickable(onClick = open), shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
@@ -38,7 +39,8 @@ private fun Panel(title: String, value: String, note: String, up: () -> Unit, op
             }
             Text(value, fontSize = 30.sp, fontWeight = FontWeight.Bold,
                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"))
-            Text(note)
+            Text(note, Modifier.background(Color(0xFFE0F2FE), RoundedCornerShape(12.dp)).padding(10.dp, 4.dp), color = Color(0xFF0369A1))
+            extra()
         }
     }
 
@@ -56,6 +58,9 @@ fun App(vm: MainViewModel = viewModel()) {
     val sleep by vm.sleep.collectAsState(emptyList())
     var tab by rememberSaveable { mutableStateOf("Beranda") }
     var metric by rememberSaveable { mutableStateOf("hr") }
+    var reset by remember { mutableStateOf(0) }
+    var editing by remember { mutableStateOf(false) }
+    val prefs by remember { vm.prefs }.collectAsState(null)
     var sheet by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -79,7 +84,7 @@ fun App(vm: MainViewModel = viewModel()) {
                     listOf(
                         "MENU UTAMA" to listOf("Beranda", "Analisis", "Olahraga", "Perangkat"),
                         "DATA & ARSIP" to listOf("Profil & Kalibrasi Jarak", "Arsip Kalender", "Export JSON/CSV", "Katalog Watchface (Tahap 2)"),
-                        "DEVELOPER" to listOf("BLE Debug Console", "Mode Simulasi / Bluetooth", "Generate Dummy 30 Hari")
+                        "DEVELOPER" to listOf("BLE Debug Console", "Mode Simulasi / Bluetooth", "Generate Dummy 30 Hari", "Reset Database")
                     ).forEach { (group, items) ->
                         Text(group, Modifier.padding(12.dp, 16.dp, 0.dp, 4.dp), color = Color(0xFFB7CBE0), fontSize = 11.sp)
                         items.forEach { item ->
@@ -93,6 +98,7 @@ fun App(vm: MainViewModel = viewModel()) {
                                     when (item) {
                                         "Mode Simulasi / Bluetooth" -> vm.save(s.copy(ble = !s.ble))
                                         "Generate Dummy 30 Hari" -> confirm = true
+                                        "Reset Database" -> reset = 1
                                         else -> tab = item
                                     }
                                     scope.launch { drawer.close() }
@@ -102,7 +108,7 @@ fun App(vm: MainViewModel = viewModel()) {
                 }
             }
         }) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Surface(Modifier.fillMaxSize().then(if (drawer.targetValue == DrawerValue.Open) Modifier.blur(8.dp) else Modifier), color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.statusBarsPadding().navigationBarsPadding().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val top = if (s.dark) Navy else Color.White
@@ -126,10 +132,26 @@ fun App(vm: MainViewModel = viewModel()) {
                                         Modifier.fillMaxWidth(), enabled = !busy && !s.ble) {
                                         Text(if (busy) "Menyinkronkan…" else "Sinkronisasi Sekarang")
                                     }
-                                    Text("• Baterai ${battery?.let { "$it%" } ?: "-"}", color = Color(0xFFB7CBE0))
+                                    val total = steps.sumOf { it.rawSteps }
+                                    val meters = Distance.meters(steps.map { it.rawSteps }, Distance.stride(s.height, s.stride.takeIf { it > 0 }))
+                                    val cal = Calories.active(meters, s.weight)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                        Rings(listOf(total.toFloat() / s.target.coerceAtLeast(1), cal / 300f,
+                                            (meters / (s.target * Distance.stride(s.height, s.stride.takeIf { it > 0 })).coerceAtLeast(1.0)).toFloat()))
+                                        Text("● Langkah ${num(total)}\n● Kalori $cal kkal\n● Jarak ${Distance.format(meters)}", color = Color.White)
+                                    }
+                                    Text(if (total >= s.target) "Target langkah hari ini tercapai." else "Masih ${num(s.target - total)} langkah lagi menuju target.", color = Color(0xFFB7CBE0))
+                                    val last = prefs?.get(androidx.datastore.preferences.core.longPreferencesKey("sync"))
+                                    Text("• Baterai ${battery?.let { "$it%" } ?: "-"} • Sinkron ${last?.let { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(it)) } ?: "belum pernah"}", color = Color(0xFFB7CBE0))
                                 }
                                 val order = s.order.split(",")
+                                val on = prefs?.get(androidx.datastore.preferences.core.stringSetPreferencesKey("on")).orEmpty()
+                                TextButton({ editing = !editing }) { Text(if (editing) "Selesai" else "Edit kartu") }
+                                if (editing) order.forEach { k ->
+                                    FilterChip("hide_$k" !in on, { vm.toggle("hide_$k") }, { Text("Tampilkan " + mapOf("steps" to "Langkah", "sleep" to "Tidur", "hr" to "HR", "spo2" to "SpO2", "stress" to "Stres")[k]) })
+                                }
                                 order.forEachIndexed { i, key ->
+                                    if ("hide_$key" in on) return@forEachIndexed
                                     val up = {
                                         if (i > 0) vm.save(s.copy(order = order.toMutableList()
                                             .apply { add(i - 1, removeAt(i)) }.joinToString(",")))
@@ -161,7 +183,10 @@ fun App(vm: MainViewModel = viewModel()) {
                                                 MetricType.SPO2 -> if (v < 95) "PERLU CEK" else "AMAN"
                                                 MetricType.STRESS -> if (v < 30) "RILEKS" else if (v < 60) "NORMAL" else if (v < 80) "TEGANG" else "TINGGI"
                                             }
-                                            Panel(t.label, v?.let { fmt(t, it) } ?: "–", badge, up, open)
+                                            Panel(t.label, v?.let { fmt(t, it) } ?: "–", badge, up, open) {
+                                                if (t == MetricType.HR) Spark(all)
+                                                if (t == MetricType.STRESS) StressBar(all)
+                                            }
                                         }
                                     }
                                 }
@@ -180,6 +205,8 @@ fun App(vm: MainViewModel = viewModel()) {
                                 }) { Text("Simpan") }
                             }
                             "Analisis" -> Analisis(vm, s, metric) { metric = it }
+                            "Olahraga" -> Olahraga(vm, s)
+                            "Perangkat" -> Perangkat(vm, source, { scope.launch { vm.sync(source) } }, { vm.reset() })
                             else -> Text("$tab belum dibuat (tahap berikutnya).")
                         }
                     }
@@ -231,6 +258,7 @@ fun App(vm: MainViewModel = viewModel()) {
                 Text("Data jam adalah referensi kebugaran, bukan diagnosis medis.", fontSize = 12.sp)
             }
         }
+        ResetDialog(reset, { reset = it }) { vm.reset() }
         if (confirm) AlertDialog({ confirm = false },
             title = { Text("Buat ulang data dummy?") },
             text = { Text("Semua data lokal, termasuk hasil ukur dan momen, akan diganti.") },
