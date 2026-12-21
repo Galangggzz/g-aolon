@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.datastore.preferences.core.*
 import com.gaolon.app.data.*
+import com.gaolon.app.ui.components.*
 import com.gaolon.app.data.source.*
 import com.gaolon.app.ui.theme.*
 import kotlinx.coroutines.delay
@@ -56,8 +57,8 @@ private val Sky = Color(0xFF38BDF8)
 }
 
 @Composable private fun Block(title: String, content: @Composable ColumnScope.() -> Unit) =
-    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(title, fontWeight = FontWeight.Bold); content()
         }
     }

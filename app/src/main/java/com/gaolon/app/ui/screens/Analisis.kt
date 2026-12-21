@@ -15,13 +15,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.gaolon.app.data.*
+import com.gaolon.app.ui.components.GlassCard
 import com.gaolon.app.domain.*
 import com.gaolon.app.ui.theme.Navy
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private data class Pt(val label: String, val value: Int, val weight: Int = 1)
+private data class Pt(val label: String, val value: Int, val weight: Int = 1, val low: Int? = null)
 private fun Long.at() = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault())
 private val HM = DateTimeFormatter.ofPattern("HH:mm")
 private val DM = DateTimeFormatter.ofPattern("d MMM", Locale("id", "ID"))
@@ -37,6 +38,7 @@ fun Analisis(vm: MainViewModel, s: Settings, metric: String, onMetric: (String) 
     val samples by remember { vm.allSamples }.collectAsState(emptyList())
     val steps by remember { vm.allSteps }.collectAsState(emptyList())
     val sleep by remember { vm.allSleep }.collectAsState(emptyList())
+    val moments by remember { vm.allMoments }.collectAsState(emptyList())
     var days by rememberSaveable { mutableStateOf(1) }
     var back by rememberSaveable { mutableStateOf(0) }
     val end = LocalDate.now().minusDays(back.toLong())
@@ -82,8 +84,13 @@ fun Analisis(vm: MainViewModel, s: Settings, metric: String, onMetric: (String) 
     }
     if (pts.isEmpty()) { Text("Belum ada data di rentang ini."); return }
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val shown = if (metric != "spo2") pts else {
+        val groups = if (days == 1) byDay[end].orEmpty().groupBy { it.time.at().hour }.toSortedMap().map { (h, l) -> "%02d:00".format(h) to l }
+            else (days - 1 downTo 0).map { end.minusDays(it.toLong()) }.map { it.format(DM) to byDay[it].orEmpty() }
+        groups.filter { it.second.isNotEmpty() }.map { (label, l) -> Pt(label, l.maxOf { it.value }, 1, l.minOf { it.value }) }
+    }
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val v = pts.map { it.value }
             val total = daily(end) ?: 0
             Text(when {
@@ -98,22 +105,18 @@ fun Analisis(vm: MainViewModel, s: Settings, metric: String, onMetric: (String) 
                 }
                 else -> "Rata-rata ${text(v.average().toInt())}\nMin ${text(v.min())} • Maks ${text(v.max())}"
             }, fontWeight = FontWeight.Bold)
-            Chart(pts, lo = if (metric == "hr") 40 else if (metric == "spo2") 85 else 0,
+            Chart(shown, lo = if (metric == "hr") 40 else if (metric == "spo2") 85 else 0,
                 hi = if (hypno) 4 else if (metric == "spo2" || metric == "stress") 100 else maxOf(v.max(), 1),
                 line = metric == "hr", ref = if (metric == "hr") avg7 else null,
                 color = { x -> when (metric) {
                     "hr" -> Rose; "spo2" -> if (x < 95) Amber else Sky; "sleep" -> Color(0xFF6366F1); "steps" -> Mint
                     else -> if (x < 30) Mint else if (x < 60) Color(0xFF38BDF8) else if (x < 80) Amber else Rose
                 } },
-                tip = { if (hypno) "${it.label} • ${it.weight} menit" else "${it.label} • ${text(it.value)}" })
+                tip = { if (hypno) "${it.label} • ${it.weight} menit" else "${it.label} • " + (it.low?.let { low -> "$low–" } ?: "") + text(it.value) })
         }
     }
     val dates = (0 until days).map { end.minusDays(it.toLong()) }
     val raw = dates.flatMap { byDay[it].orEmpty() }
-    if (metric == "hr") {
-        val rest = raw.filter { it.time.at().hour < 6 }.map { it.value }
-        if (rest.isNotEmpty()) Text("HR Istirahat (00–06): ${rest.average().toInt()} bpm")
-    }
     if (metric == "stress" && raw.isNotEmpty()) {
         listOf("Rileks" to 0..29, "Normal" to 30..59, "Tegang" to 60..79, "Tinggi" to 80..100).forEach { (name, range) ->
             val part = raw.count { it.value in range }.toFloat() / raw.size
@@ -127,6 +130,7 @@ fun Analisis(vm: MainViewModel, s: Settings, metric: String, onMetric: (String) 
     if (now != null && avg7 != null) Text("Insight: ${end.format(DM)} ${text(now)}, " +
         (if (now > avg7) "di atas" else if (now < avg7) "di bawah" else "sama dengan") +
         " rata-rata 7 hari sebelumnya (${text(avg7)})." + if (back == 0 && metric == "steps") " Hari ini belum selesai." else "")
+    Detail(metric, raw, dates.flatMap { sleepDay[it].orEmpty() }, moments.filter { it.time.at().toLocalDate() in dates }, s.age)
     if (metric in listOf("hr", "spo2", "stress"))
         Text("Referensi kebugaran, bukan diagnosis medis.", fontSize = 12.sp)
 }
@@ -152,7 +156,8 @@ private fun Chart(pts: List<Pt>, lo: Int, hi: Int, line: Boolean, ref: Int?, col
             if (line) {
                 prev?.let { drawLine(color(p.value), it, point, 3.dp.toPx()) }
                 drawCircle(color(p.value), 2.dp.toPx(), point)
-            } else drawRect(color(p.value), Offset(x, point.y), Size(w * 0.8f, size.height - point.y))
+            } else drawRect(color(p.low ?: p.value), Offset(x, point.y),
+                Size(w * 0.8f, (p.low?.let { y(it) - point.y } ?: (size.height - point.y)).coerceAtLeast(4f)))
             if (i == sel) drawLine(Color.Gray, Offset(point.x, 0f), Offset(point.x, size.height))
             prev = point
             x += w

@@ -16,6 +16,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gaolon.app.data.*
+import com.gaolon.app.ui.components.*
 import com.gaolon.app.data.source.*
 import com.gaolon.app.domain.Distance
 import com.gaolon.app.domain.Calories
@@ -109,101 +110,24 @@ fun App(vm: MainViewModel = viewModel()) {
             }
         }) {
             Surface(Modifier.fillMaxSize().then(if (drawer.targetValue == DrawerValue.Open) Modifier.blur(8.dp) else Modifier), color = MaterialTheme.colorScheme.background) {
+                val scroll = key(tab) { rememberScrollState() }
+                AmbientMeshBackground(s.dark) { scroll.value.toFloat() }
                 Column(Modifier.statusBarsPadding().navigationBarsPadding().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val top = if (s.dark) Navy else Color.White
                     val onTop = if (s.dark) Color.White else Navy
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Circle("≡", Navy, Color.White) { scope.launch { drawer.open() } }
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp) {
+                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = .7f)) {
                             Text("G-AOLON", Modifier.padding(24.dp, 10.dp), fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                         }
                         Circle(if (s.dark) "☀\uFE0E" else "☾", top, onTop) { vm.save(s.copy(dark = !s.dark)) }
                     }
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    Column(Modifier.weight(1f).verticalScroll(scroll),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         when (tab) {
-                            "Beranda" -> {
-                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Navy).padding(20.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("HUAFIT S12 PLUS • MODE ${if (s.ble) "BLUETOOTH" else "SIMULASI"}", color = Cyan, fontSize = 12.sp)
-                                    Text("Ringkasan\nHari Ini.", color = Color.White, fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
-                                    Button({ busy = true; scope.launch { vm.sync(source); busy = false } },
-                                        Modifier.fillMaxWidth(), enabled = !busy && !s.ble) {
-                                        Text(if (busy) "Menyinkronkan…" else "Sinkronisasi Sekarang")
-                                    }
-                                    val total = steps.sumOf { it.rawSteps }
-                                    val meters = Distance.meters(steps.map { it.rawSteps }, Distance.stride(s.height, s.stride.takeIf { it > 0 }))
-                                    val cal = Calories.active(meters, s.weight)
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                        Rings(listOf(total.toFloat() / s.target.coerceAtLeast(1), cal / 300f,
-                                            (meters / (s.target * Distance.stride(s.height, s.stride.takeIf { it > 0 })).coerceAtLeast(1.0)).toFloat()))
-                                        Text("● Langkah ${num(total)}\n● Kalori $cal kkal\n● Jarak ${Distance.format(meters)}", color = Color.White)
-                                    }
-                                    Text(if (total >= s.target) "Target langkah hari ini tercapai." else "Masih ${num(s.target - total)} langkah lagi menuju target.", color = Color(0xFFB7CBE0))
-                                    val last = prefs?.get(androidx.datastore.preferences.core.longPreferencesKey("sync"))
-                                    Text("• Baterai ${battery?.let { "$it%" } ?: "-"} • Sinkron ${last?.let { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(it)) } ?: "belum pernah"}", color = Color(0xFFB7CBE0))
-                                }
-                                val order = s.order.split(",")
-                                val on = prefs?.get(androidx.datastore.preferences.core.stringSetPreferencesKey("on")).orEmpty()
-                                TextButton({ editing = !editing }) { Text(if (editing) "Selesai" else "Edit kartu") }
-                                if (editing) order.forEach { k ->
-                                    FilterChip("hide_$k" !in on, { vm.toggle("hide_$k") }, { Text("Tampilkan " + mapOf("steps" to "Langkah", "sleep" to "Tidur", "hr" to "HR", "spo2" to "SpO2", "stress" to "Stres")[k]) })
-                                }
-                                order.forEachIndexed { i, key ->
-                                    if ("hide_$key" in on) return@forEachIndexed
-                                    val up = {
-                                        if (i > 0) vm.save(s.copy(order = order.toMutableList()
-                                            .apply { add(i - 1, removeAt(i)) }.joinToString(",")))
-                                        Unit
-                                    }
-                                    val open = { metric = key; tab = "Analisis" }
-                                    fun last(t: MetricType) = samples.lastOrNull { it.type == t.name }?.value
-                                    when (key) {
-                                        "steps" -> {
-                                            val total = steps.sumOf { it.rawSteps }
-                                            val m = Distance.meters(steps.map { it.rawSteps },
-                                                Distance.stride(s.height, s.stride.takeIf { it > 0 }))
-                                            Panel("Langkah & Jarak", "${num(total)} langkah",
-                                                "${Distance.format(m)} • ${Calories.active(m, s.weight)} kkal • target ${num(s.target)}", up, open)
-                                        }
-                                        "sleep" -> {
-                                            val min = sleep.filter { !it.isNap && it.stage != "Terjaga" }.sumOf { it.minutes }
-                                            val score = (min * 100 / 480).coerceAtMost(100)
-                                            val badge = if (score >= 80) "PULIH BAIK" else if (score >= 60) "CUKUP" else "KURANG NYENYAK"
-                                            Panel("Tidur", "${min / 60} j ${min % 60} m",
-                                                if (min == 0) "Belum ada data" else "Skor $score • $badge", up, open)
-                                        }
-                                        else -> {
-                                            val t = when (key) { "hr" -> MetricType.HR; "spo2" -> MetricType.SPO2; else -> MetricType.STRESS }
-                                            val v = last(t)
-                                            val all = samples.filter { it.type == t.name }.map { it.value }
-                                            val badge = if (v == null) "Belum ada data" else when (t) {
-                                                MetricType.HR -> "Min ${all.min()} • Maks ${all.max()}"
-                                                MetricType.SPO2 -> if (v < 95) "PERLU CEK" else "AMAN"
-                                                MetricType.STRESS -> if (v < 30) "RILEKS" else if (v < 60) "NORMAL" else if (v < 80) "TEGANG" else "TINGGI"
-                                            }
-                                            Panel(t.label, v?.let { fmt(t, it) } ?: "–", badge, up, open) {
-                                                if (t == MetricType.HR) Spark(all)
-                                                if (t == MetricType.STRESS) StressBar(all)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            "Profil & Kalibrasi Jarak" -> {
-                                val f = remember { mutableStateListOf("${s.height}", "${s.weight}", "${s.age}", if (s.stride > 0) "${s.stride}" else "", "${s.target}") }
-                                listOf("Tinggi (cm)", "Berat (kg)", "Umur", "Panjang langkah manual (m), opsional", "Target langkah")
-                                    .forEachIndexed { i, label ->
-                                        OutlinedTextField(f[i], { f[i] = it }, Modifier.fillMaxWidth(), label = { Text(label) })
-                                    }
-                                Button({
-                                    vm.save(s.copy(height = f[0].toIntOrNull() ?: s.height, weight = f[1].toIntOrNull() ?: s.weight,
-                                        age = f[2].toIntOrNull() ?: s.age, stride = f[3].replace(',', '.').toDoubleOrNull() ?: 0.0,
-                                        target = f[4].toIntOrNull() ?: s.target))
-                                    tab = "Beranda"
-                                }) { Text("Simpan") }
-                            }
+                            "Beranda" -> Beranda(vm, s, source, { scroll.value.toFloat() }) { metric = it; tab = "Analisis" }
+                            "Profil & Kalibrasi Jarak" -> Profil(vm, s)
                             "Analisis" -> Analisis(vm, s, metric) { metric = it }
                             "Olahraga" -> Olahraga(vm, s)
                             "Perangkat" -> Perangkat(vm, source, { scope.launch { vm.sync(source) } }, { vm.reset() })
@@ -211,7 +135,7 @@ fun App(vm: MainViewModel = viewModel()) {
                         }
                     }
                     Box(Modifier.fillMaxWidth().height(94.dp)) {
-                        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(64.dp).clip(CircleShape).background(Navy),
+                        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(64.dp).clip(CircleShape).background(Navy.copy(alpha = .86f)).border(1.dp, Color.White.copy(alpha = .2f), CircleShape),
                             verticalAlignment = Alignment.CenterVertically) {
                             listOf("Beranda", "Analisis", "", "Olahraga", "Perangkat").forEach { name ->
                                 Text(name, Modifier.weight(1f).clickable(enabled = name != "") { tab = name }.padding(vertical = 20.dp),
@@ -226,6 +150,7 @@ fun App(vm: MainViewModel = viewModel()) {
                 }
             }
         }
+        GrainTextureOverlay(s.dark)
         // State pengukuran hidup di dalam sheet: otomatis batal & bersih saat ditutup.
         if (sheet) ModalBottomSheet({ sheet = false }, containerColor = MaterialTheme.colorScheme.surface) {
             var status by remember { mutableStateOf("Pilih pengukuran") }

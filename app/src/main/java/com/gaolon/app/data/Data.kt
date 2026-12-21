@@ -52,6 +52,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (dao.count() == 0 && "noseed" !in store.data.first()[stringSetPreferencesKey("on")].orEmpty()) seed() } }
     val prefs = store.data
     val workouts = dao.workoutList()
+    val allMoments = dao.momentList()
     var sport by mutableStateOf<String?>(null)
     var acc by mutableStateOf(0L)
     var since by mutableStateOf(0L)
