@@ -53,6 +53,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val prefs = store.data
     val workouts = dao.workoutList()
     val allMoments = dao.momentList()
+    var jump by mutableStateOf(-1)
     var sport by mutableStateOf<String?>(null)
     var acc by mutableStateOf(0L)
     var since by mutableStateOf(0L)

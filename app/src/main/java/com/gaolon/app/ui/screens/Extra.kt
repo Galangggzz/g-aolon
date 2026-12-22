@@ -175,7 +175,8 @@ private fun clock(s: Long) = "%02d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 
     }
     @Composable fun toggle(key: String, label: String) =
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f)); Switch(key in on, { vm.toggle(key) })
+            Text(label, Modifier.weight(1f)); Switch(key in on, { vm.toggle(key) }, colors = SwitchDefaults.colors(checkedTrackColor = Cyan, checkedThumbColor = Color.White,
+                uncheckedTrackColor = Color(0x6694ADC7), uncheckedThumbColor = Color.White, uncheckedBorderColor = Color.Transparent))
         }
 
     Column(Modifier.fillMaxWidth().background(Navy, RoundedCornerShape(28.dp)).padding(20.dp)) {

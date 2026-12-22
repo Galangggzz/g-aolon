@@ -120,13 +120,14 @@ fun App(vm: MainViewModel = viewModel()) {
                 Column(Modifier.statusBarsPadding().navigationBarsPadding().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val top = if (s.dark) Navy else Color.White
+                    val rot by animateFloatAsState(if (s.dark) 360f else 0f, label = "rot")
                     val onTop = if (s.dark) Color.White else Navy
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Circle("≡", Navy, Color.White) { scope.launch { drawer.open() } }
                         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = .7f)) {
                             Text("G-AOLON", Modifier.padding(24.dp, 10.dp), fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                         }
-                        Circle(if (s.dark) "☀\uFE0E" else "☾", top, onTop) { vm.save(s.copy(dark = !s.dark)) }
+                        Box(Modifier.graphicsLayer { rotationZ = rot }) { Circle(if (s.dark) "☀\uFE0E" else "☾", top, onTop) { vm.save(s.copy(dark = !s.dark)) } }
                     }
                     val enter = remember(tab) { Animatable(0f) }
                     LaunchedEffect(tab) { enter.animateTo(1f, tween(220)) }
@@ -142,6 +143,10 @@ fun App(vm: MainViewModel = viewModel()) {
                             }
                             "Profil & Kalibrasi Jarak" -> Profil(vm, s)
                             "Analisis" -> Analisis(vm, s, metric) { metric = it }
+                            "Arsip Kalender" -> Arsip(vm, s) { tab = "Analisis" }
+                            "Export JSON/CSV" -> Ekspor(vm)
+                            "Katalog Watchface (Tahap 2)" -> Watchface()
+                            "BLE Debug Console" -> BleConsole()
                             "Olahraga" -> Olahraga(vm, s)
                             "Perangkat" -> Perangkat(vm, source, { scope.launch { vm.sync(source) } }, { vm.reset() })
                             else -> Text("$tab belum dibuat (tahap berikutnya).")
@@ -154,7 +159,8 @@ fun App(vm: MainViewModel = viewModel()) {
         GrainTextureOverlay(s.dark)
         Splash()
         // State pengukuran hidup di dalam sheet: otomatis batal & bersih saat ditutup.
-        if (sheet) ModalBottomSheet({ sheet = false }, containerColor = MaterialTheme.colorScheme.surface) {
+        if (sheet) ModalBottomSheet({ sheet = false }, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = .96f)) {
             var status by remember { mutableStateOf("Pilih pengukuran") }
             var measuring by remember { mutableStateOf(false) }
             var note by remember { mutableStateOf("") }

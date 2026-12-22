@@ -42,6 +42,7 @@ fun Analisis(vm: MainViewModel, s: Settings, metric: String, onMetric: (String) 
     val moments by remember { vm.allMoments }.collectAsState(emptyList())
     var days by rememberSaveable { mutableStateOf(1) }
     var back by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(Unit) { if (vm.jump >= 0) { back = vm.jump; days = 1; vm.jump = -1 } }
     val end = LocalDate.now().minusDays(back.toLong())
     val type = when (metric) { "hr" -> "HR"; "spo2" -> "SPO2"; else -> "STRESS" }
     val byDay = remember(samples, type) { samples.filter { it.type == type }.groupBy { it.time.at().toLocalDate() } }
